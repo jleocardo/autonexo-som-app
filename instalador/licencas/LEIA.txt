@@ -1,0 +1,20 @@
+O Autonexo Som é software livre: GPL v3 ou posterior (texto em "Autonexo Som (GPL v3).txt").
+
+Ele usa estes projetos:
+
+Equalizer APO 1.4.2, de Jonas Thedering (GPL v2 ou posterior)
+  https://sourceforge.net/projects/equalizerapo/
+  Código-fonte nesta pasta: codigo-fonte\EqualizerAPO-1.4.2.zip
+AutonexoMotor, feito com parte do Equalizer APO (GPL v2 ou posterior)
+  Código-fonte nesta pasta: codigo-fonte\AutonexoMotor.zip
+FFTW 3.3.10, de Matteo Frigo e do MIT (GPL v2 ou posterior), fftw3f.dll
+  Código-fonte: https://www.fftw.org/fftw-3.3.10.tar.gz
+libsndfile 1.2.2, de Erik de Castro Lopo (LGPL v2.1 ou posterior), sndfile.dll
+  Código-fonte: https://github.com/libsndfile/libsndfile/releases/tag/1.2.2
+Microsoft Visual C++ Runtime (msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll)
+  Não é software livre: é a biblioteca de sistema de que o Equalizer APO precisa.
+DeepFilterNet 3, de Hendrik Schröter (MIT)
+RNNoise e nnnoiseless (BSD de 3 cláusulas)
+NAudio, de Mark Heath (MIT)
+Fontes Sora e Instrument Sans (SIL Open Font License)
+Outras bibliotecas Rust dos plugins: lista e licenças em "Bibliotecas Rust.txt"

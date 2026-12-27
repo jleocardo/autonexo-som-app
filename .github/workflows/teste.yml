@@ -1,0 +1,91 @@
+name: Montar e testar no Windows
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: teste-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  montar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            plugins/target
+          key: rust-${{ hashFiles('plugins/Cargo.lock') }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: sudo apt-get update && sudo apt-get install -y mingw-w64 nsis
+      - run: rustup target add x86_64-pc-windows-gnu
+      - run: cargo test --locked
+        working-directory: plugins
+      - run: instalador/compilar.sh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador
+          path: dist/AutonexoSom-Instalador.exe
+          retention-days: 30
+
+  windows:
+    needs: montar
+    strategy:
+      fail-fast: false
+      matrix:
+        # Mesma base do Windows 10 (2022) e do Windows 11 (2025).
+        sistema: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.sistema }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: instalador
+          path: instalador-pronto
+      - run: dotnet test testes/app
+      - run: pip install sounddevice soundfile numpy
+      - name: Placa de som virtual
+        shell: pwsh
+        run: testes/windows/placa-virtual.ps1
+      - name: Instalar, usar e desinstalar, sem reiniciar
+        shell: pwsh
+        run: testes/windows/testar-instalador.ps1 instalador-pronto/AutonexoSom-Instalador.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resultado-${{ matrix.sistema }}
+          path: ${{ runner.temp }}/resultado
+          retention-days: 7
+
+  # Só quando alguém aperta "Run workflow" na aba Actions: publica a versão do AutonexoSom.csproj.
+  publicar:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: instalador
+          path: pronto
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          versao=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' app/AutonexoSom.csproj)
+          gh release create "v$versao" pronto/AutonexoSom-Instalador.exe \
+            --target "$GITHUB_SHA" --title "Autonexo Som $versao" \
+            --notes "Baixe o AutonexoSom-Instalador.exe abaixo. Windows 10 e 11 de 64 bits."

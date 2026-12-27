@@ -1,0 +1,15 @@
+[package]
+name = "autonexo_voz"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+autonexo_vst2 = { path = "../vst2" }
+deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", rev = "7b14b895fe7fc42cab72b4a4c1e49c982bd6404b", default-features = false, features = ["tract"] }
+nnnoiseless = { version = "0.5", default-features = false }
+rubato = "0.14"
+ndarray = "0.15"

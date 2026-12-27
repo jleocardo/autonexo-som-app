@@ -1,0 +1,11 @@
+[package]
+name = "autonexo_som"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+autonexo_vst2 = { path = "../vst2" }
