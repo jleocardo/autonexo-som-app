@@ -12,7 +12,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AssemblyName>AutonexoSom</AssemblyName>
     <RootNamespace>AutonexoSom</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Company>Autonexo</Company>
     <Product>Autonexo Som</Product>
     <ApplicationIcon>icone.ico</ApplicationIcon>

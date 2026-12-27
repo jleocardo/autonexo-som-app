@@ -66,6 +66,50 @@ Function Abrir
   Exec '"$WINDIR\explorer.exe" "$INSTDIR\AutonexoSom.exe"'
 FunctionEnd
 
+; O app roda sem administrador e grava os ajustes nesta pasta. Os usuários só podem criar e trocar
+; arquivos nela. O config.txt é só do administrador: com ele preso ali, a pasta nunca fica vazia
+; e ninguém consegue transformá-la em atalho para o instalador mexer em outro lugar.
+Function PrepararConfiguracao
+  ReadRegStr $0 HKLM "${APO}" "ConfigProtegida"
+  ${If} $0 == "1"
+  ${AndIf} ${FileExists} "$ConfigDoApo\config.txt"
+    Return
+  ${EndIf}
+
+  ; Até a 0.1.0 a pasta era aberta e pode ter sido trocada por um atalho. Sai do caminho sem ser
+  ; lida (Rename e rd agem no próprio atalho) e o app grava os ajustes de novo quando abre.
+  ${If} ${FileExists} "$ConfigDoApo"
+    ClearErrors
+    GetTempFileName $1 "$INSTDIR\motor"
+    Delete "$1"
+    Rename "$ConfigDoApo" "$1"
+    ${If} ${Errors}
+      MessageBox MB_OK|MB_ICONSTOP "Não deu para trocar a pasta de configuração. Reinicie o computador e instale de novo." /SD IDOK
+      SetErrorLevel 3
+      Abort
+    ${EndIf}
+    nsExec::Exec '"$SYSDIR\cmd.exe" /d /c rd /s /q "$1"'
+    Pop $0
+  ${EndIf}
+
+  CreateDirectory "$ConfigDoApo"
+  FileOpen $0 "$ConfigDoApo\config.txt" w
+  FileWrite $0 "Include: autonexo-som.txt$\r$\n"
+  FileClose $0
+  FileOpen $0 "$ConfigDoApo\autonexo-som.txt" w
+  FileClose $0
+  nsExec::Exec '"$SYSDIR\icacls.exe" "$ConfigDoApo\config.txt" /inheritance:d'
+  Pop $1
+  nsExec::Exec '"$SYSDIR\icacls.exe" "$ConfigDoApo" /grant *S-1-5-32-545:(WD) *S-1-5-32-545:(OI)(IO)M'
+  Pop $2
+  ${If} $1 == 0
+  ${AndIf} $2 == 0
+    WriteRegStr HKLM "${APO}" "ConfigProtegida" "1"
+  ${Else}
+    StrCpy $Resultado "A pasta de configuração não pôde ser preparada. O app não vai mudar o som."
+  ${EndIf}
+FunctionEnd
+
 ; O audiodg.exe segura as DLLs abertas. Renomear libera o nome; o arquivo velho sai depois
 ; que o serviço de áudio reinicia.
 !macro TirarDaFrente arquivo
@@ -73,8 +117,10 @@ FunctionEnd
   Rename "${arquivo}" "${arquivo}.velho"
 !macroend
 
+; Os programas do Windows são chamados pelo caminho completo: só pelo nome, o Windows procura
+; primeiro na pasta do instalador (Downloads), e um programa falso rodaria como administrador.
 Section "Instalar"
-  nsExec::Exec 'taskkill /F /IM AutonexoSom.exe'
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM AutonexoSom.exe'
   Pop $0
 
   SetOutPath "$INSTDIR"
@@ -104,17 +150,10 @@ Section "Instalar"
     !insertmacro TirarDaFrente "$INSTDIR\motor\vcruntime140.dll"
     !insertmacro TirarDaFrente "$INSTDIR\motor\vcruntime140_1.dll"
     File "${DIST}\motor\*.dll"
-    CreateDirectory "$ConfigDoApo"
     WriteRegStr HKLM "${APO}" "InstallPath" "$PastaDoApo"
     WriteRegStr HKLM "${APO}" "ConfigPath" "$ConfigDoApo"
     WriteRegStr HKLM "${APO}" "EnableTrace" "false"
-    ${IfNot} ${FileExists} "$ConfigDoApo\config.txt"
-      FileOpen $0 "$ConfigDoApo\config.txt" w
-      FileClose $0
-    ${EndIf}
-    ; O app roda sem administrador e grava aqui.
-    nsExec::Exec 'icacls "$ConfigDoApo" /grant *S-1-5-32-545:(OI)(CI)M'
-    Pop $0
+    Call PrepararConfiguracao
     ${DisableX64FSRedirection}
     ExecWait '"$SYSDIR\regsvr32.exe" /s "$INSTDIR\motor\EqualizerAPO.dll"' $0
     ${EnableX64FSRedirection}
@@ -127,7 +166,7 @@ Section "Instalar"
     FileOpen $0 "$ConfigDoApo\autonexo-som.txt" w
     FileClose $0
   ${EndIf}
-  nsExec::Exec 'findstr /C:"Include: autonexo-som.txt" "$ConfigDoApo\config.txt"'
+  nsExec::Exec '"$SYSDIR\findstr.exe" /C:"Include: autonexo-som.txt" "$ConfigDoApo\config.txt"'
   Pop $0
   ${If} $0 <> 0
     FileOpen $0 "$ConfigDoApo\config.txt" a
@@ -172,7 +211,7 @@ Section "Instalar"
 SectionEnd
 
 Section "Uninstall"
-  nsExec::Exec 'taskkill /F /IM AutonexoSom.exe'
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM AutonexoSom.exe'
   Pop $0
   ReadRegStr $PastaDoApo HKLM "${APO}" "InstallPath"
   ReadRegStr $ConfigDoApo HKLM "${APO}" "ConfigPath"
@@ -194,7 +233,7 @@ Section "Uninstall"
     DeleteRegKey HKLM "${APO}"
   ${ElseIf} $ConfigDoApo != ""
     ; O Equalizer APO é da pessoa: sai só a nossa linha.
-    nsExec::Exec `powershell -NoProfile -Command "$$c = '$ConfigDoApo\config.txt'; $$t = [IO.File]::ReadAllText($$c); [IO.File]::WriteAllText($$c, ($$t -replace '\r\nInclude: autonexo-som\.txt\r\n', ''))"`
+    nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$$c = '$ConfigDoApo\config.txt'; $$t = [IO.File]::ReadAllText($$c); [IO.File]::WriteAllText($$c, ($$t -replace '\r\nInclude: autonexo-som\.txt\r\n', ''))"`
     Pop $0
     Delete "$ConfigDoApo\autonexo-som.txt"
   ${EndIf}
