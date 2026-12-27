@@ -139,11 +139,17 @@ Get-WinEvent -FilterHashtable @{LogName = 'Application'; ProviderName = '.NET Ru
 # ---- Instalar por cima, com o app aberto, como quem atualiza ----
 $ajustes = "$env:APPDATA\Autonexo Som\ajustes.json"
 $guardado = Get-Content $ajustes -Raw
+$configuracao = Get-Content $ajuste -Raw
+# A limpeza do microfone corta o tom, que não é voz; por isso aqui se mede a voz.
+$antesDeAtualizar = Medir voz-com-ruido.wav antes-de-atualizar
 $codigo = (Start-Process $Instalador /S -Wait -PassThru).ExitCode
 Conferir "instalou por cima (código $codigo)" ($codigo -eq 0)
 Conferir 'manteve os ajustes' ((Get-Content $ajustes -Raw) -eq $guardado)
-$porCima = Medir tom.wav por-cima
-Conferir 'o motor continua agindo no som' ([math]::Abs($porCima.alto - $antes.alto) -gt 1)
+Conferir 'manteve a configuração do motor' ((Get-Content $ajuste -Raw) -eq $configuracao)
+$porCima = Medir voz-com-ruido.wav por-cima
+Conferir 'a voz passa' ($porCima.alto -gt $vozAntes.alto - 5)
+Conferir 'o som ficou igual ao de antes de atualizar' ([math]::Abs($porCima.alto - $antesDeAtualizar.alto) -lt 1)
+Conferir 'o motor continua limpando o ruído' ($porCima.baixo -lt $vozAntes.baixo - 15)
 
 # ---- Desinstalar ----
 # _?= faz o desinstalador esperar em vez de se copiar para outra pasta.
