@@ -66,6 +66,15 @@ function Fotografar($nome) {
 $antes = Medir tom.wav antes
 $vozAntes = Medir voz-com-ruido.wav voz-antes
 
+# ---- Programas falsos ao lado do instalador, como na pasta Downloads ----
+$Instalador = (Resolve-Path $Instalador).Path
+$isca = "$env:RUNNER_TEMP\isca.txt"
+Set-Content "$env:RUNNER_TEMP\isca.cs" "class I { static void Main() { System.IO.File.AppendAllText(@`"$isca`", System.Environment.GetCommandLineArgs()[0] + `"\n`"); } }"
+foreach ($nome in 'taskkill', 'icacls', 'findstr', 'cmd', 'powershell') {
+    & C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo "/out:$(Split-Path $Instalador)\$nome.exe" "$env:RUNNER_TEMP\isca.cs"
+    if ($LASTEXITCODE) { throw "csc: $nome" }
+}
+
 # ---- Instalar ----
 $cronometro = [Diagnostics.Stopwatch]::StartNew()
 $codigo = (Start-Process $Instalador /S -Wait -PassThru).ExitCode
@@ -151,6 +160,49 @@ Conferir 'a voz passa' ($porCima.alto -gt $vozAntes.alto - 5)
 Conferir 'o som ficou igual ao de antes de atualizar' ([math]::Abs($porCima.alto - $antesDeAtualizar.alto) -lt 1)
 Conferir 'o motor continua limpando o ruído' ($porCima.baixo -lt $vozAntes.baixo - 15)
 
+# ---- O que um programa sem administrador consegue na pasta de configuração ----
+$config = Split-Path $ajuste
+$senha = "Aa1!$([guid]::NewGuid())"
+$segura = ConvertTo-SecureString $senha -AsPlainText -Force
+New-LocalUser comum -Password $segura | Out-Null
+Add-LocalGroupMember -SID S-1-5-32-545 -Member comum
+$publica = 'C:\Users\Public\teste-comum'
+New-Item $publica -ItemType Directory -Force | Out-Null
+icacls $publica /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
+Set-Content "$publica\tentar.ps1" @"
+function Tentar(`$nome, `$acao) { try { & `$acao; "`$nome=sim" } catch { "`$nome=nao" } }
+`$ErrorActionPreference = 'Stop'
+`$saida = @(
+    Tentar gravar { [IO.File]::WriteAllText('$ajuste.novo', '# teste'); [IO.File]::Replace('$ajuste.novo', '$ajuste', [NullString]::Value) }
+    Tentar regravar { [IO.File]::WriteAllText('$ajuste.novo', '# teste 2'); [IO.File]::Replace('$ajuste.novo', '$ajuste', [NullString]::Value) }
+    Tentar subpasta { [IO.Directory]::CreateDirectory('$config\sub') | Out-Null; [IO.Directory]::Delete('$config\sub') }
+    Tentar mudar { [IO.File]::AppendAllText('$config\config.txt', '# x') }
+    Tentar apagar { [IO.File]::Delete('$config\config.txt') }
+    Tentar renomear { [IO.Directory]::Move('$config', '$config-2') }
+)
+[IO.File]::WriteAllLines('$publica\saida.txt', [string[]]`$saida)
+"@
+Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File $publica\tentar.ps1" -Credential ([pscredential]::new('comum', $segura)) -WorkingDirectory $publica -Wait
+$saida = @(Get-Content "$publica\saida.txt" -ErrorAction SilentlyContinue)
+Write-Host "Usuário comum: $($saida -join ' ')"
+foreach ($pode in 'gravar', 'regravar') { Conferir "usuário comum: o app consegue $pode os ajustes" ($saida -contains "$pode=sim") }
+# Com config.txt preso, a pasta nunca fica vazia e não pode virar atalho para outra.
+foreach ($nao in 'subpasta', 'mudar', 'apagar', 'renomear') { Conferir "usuário comum não consegue: $nao" ($saida -contains "$nao=nao") }
+
+# ---- Instalar por cima da 0.1.0, com a pasta de configuração trocada por um atalho ----
+$vitima = 'C:\vitima'
+New-Item $vitima -ItemType Directory | Out-Null
+Set-Content "$vitima\importante.txt" 'nao mexer'
+$permissao = (Get-Acl $vitima).Sddl
+Remove-ItemProperty HKLM:\SOFTWARE\EqualizerAPO ConfigProtegida -ErrorAction SilentlyContinue
+[IO.Directory]::Delete($config, $true)
+New-Item $config -ItemType Junction -Target $vitima | Out-Null
+$codigo = (Start-Process $Instalador /S -Wait -PassThru).ExitCode
+Conferir "instalou por cima do atalho (código $codigo)" ($codigo -eq 0)
+Conferir 'não mudou a permissão da pasta de fora' ((Get-Acl $vitima).Sddl -eq $permissao)
+Conferir 'não mexeu nos arquivos da pasta de fora' (((Get-ChildItem $vitima).Name -join ' ') -eq 'importante.txt')
+Conferir 'a configuração voltou a ser uma pasta de verdade' (-not ((Get-Item $config).Attributes -band [IO.FileAttributes]::ReparsePoint) -and (Test-Path "$config\config.txt"))
+
 # ---- Desinstalar ----
 # _?= faz o desinstalador esperar em vez de se copiar para outra pasta.
 $codigo = (Start-Process "$pasta\Desinstalar.exe" '/S', "_?=$pasta" -Wait -PassThru).ExitCode
@@ -159,4 +211,6 @@ Conferir 'motor saiu do registro' (-not (Test-Path HKLM:\SOFTWARE\EqualizerAPO))
 Conferir 'arquivos saíram' (-not (Test-Path "$pasta\AutonexoSom.exe") -and -not (Test-Path $motor))
 $depois = Medir tom.wav depois
 Conferir 'o som voltou ao que era' ([math]::Abs($depois.alto - $antes.alto) -lt 0.5)
+Conferir 'nenhum programa falso rodou' (-not (Test-Path $isca))
+if (Test-Path $isca) { Get-Content $isca | Sort-Object -Unique | Write-Host }
 exit $falhas
